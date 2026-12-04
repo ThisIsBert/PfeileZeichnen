@@ -6,9 +6,9 @@ import ControlPanel from './components/ControlPanel.js';
 import { DEFAULT_REAR_WIDTH_PX, DEFAULT_NECK_WIDTH_PX, DEFAULT_HEAD_WIDTH_PX, DEFAULT_HEAD_LENGTH_PX, anchorIcon, handleIcon } from './constants.js';
 import { pointSubtract, pointAdd, pointMultiply, pointLength, normalize, perpendicular, getValidPointsAndLength, sampleCenterlineAtDistance, calculateArrowOutlinePolygons } from './app/geometry/index.js';
 import { setupLeafletMap, teardownLeafletMap } from './app/map/lifecycle.js';
-import { findClosestCurveSegmentIndex } from './app/map/interactions/click.js';
-import { insertAnchorWithAlignedHandles } from './app/map/interactions/handleUpdates.js';
-import { getContainerPoint, getInitialLayerPoints, translateAnchorsByDelta, bindSavedArrowInteractions } from './app/map/interactions/drag.js';
+import { findClosestCurveLocation } from './app/map/interactions/click.js';
+import { appendAnchor, getHandleMode, insertAnchorOnCurve, toggleAnchorHandleMode, updateAnchorHandle } from './app/map/interactions/handleUpdates.js';
+import { getContainerPoint, getInitialProjectedPoints, translateAnchorsByDelta, bindSavedArrowInteractions } from './app/map/interactions/drag.js';
 import { parseTemplateGeoJson } from './app/io/importGeoJson.js';
 import { MAX_PROJECT_BYTES, parseProject, serializeProject } from './app/io/projectFile.js';
 import { createProjectProjection } from './app/map/projectView.js';
@@ -58,6 +58,7 @@ const App = () => {
     const editingStateRef = useRef(editingState);
     editingStateRef.current = editingState;
     const [currentAnchors, setCurrentAnchors] = useState([]);
+    const [selectedAnchorId, setSelectedAnchorId] = useState(null);
     const [selectedArrowGroup, setSelectedArrowGroup] = useState(null);
     const [currentShaftThicknessPx, setCurrentShaftThicknessPx] = useState(null);
     const [currentRearTaper, setCurrentRearTaper] = useState(null);
@@ -71,9 +72,9 @@ const App = () => {
     const [backupArrowNameCounter, setBackupArrowNameCounter] = useState(1);
     const isArrowDraggingRef = useRef(false);
     const arrowDragStartPointRef = useRef(null);
-    const initialAnchorLayerPointsRef = useRef([]);
-    const initialHandle1LayerPointsRef = useRef([]);
-    const initialHandle2LayerPointsRef = useRef([]);
+    const initialAnchorPointsRef = useRef([]);
+    const initialHandle1PointsRef = useRef([]);
+    const initialHandle2PointsRef = useRef([]);
     const handleSelectArrowRef = useRef(null);
     const bindSavedArrow = useCallback((shape, arrowGroup) => {
         bindSavedArrowInteractions(mapRef.current, shape, arrowGroup, {
@@ -190,15 +191,35 @@ const App = () => {
         setCurrentHeadLengthPx(null);
         setCurrentParamsBaseZoom(null);
     }, []);
-    const addAnchor = useCallback((latlng, index) => {
+    const addAnchor = useCallback((latlng, location) => {
         const map = mapRef.current;
-        if (!map)
-            return;
-        history.run(() => setCurrentAnchors(prevAnchors => {
-            const newAnchorId = Date.now().toString() + Math.random().toString();
-            const newAnchorLatLng = L.latLng(latlng.lat, latlng.lng);
-            return insertAnchorWithAlignedHandles(map, prevAnchors, newAnchorLatLng, index, newAnchorId);
-        }));
+        if (!map || shapePickerRef.current) return;
+        const id = Date.now().toString() + Math.random().toString();
+        const anchors = location
+            ? insertAnchorOnCurve(map, currentAnchors, location.index, location.t, id)
+            : appendAnchor(map, currentAnchors, latlng, id);
+        if (anchors === currentAnchors) return;
+        history.run(() => {
+            setCurrentAnchors(anchors);
+            setSelectedAnchorId(id);
+        });
+    }, [currentAnchors, history.run]);
+    const removeAnchor = useCallback(id => {
+        if (shapePickerRef.current || isSceneDraggingRef.current || editingState === EditingState.Idle) return;
+        if (editingState === EditingState.EditingSelected && currentAnchors.length <= 2) return;
+        const index = currentAnchors.findIndex(anchor => anchor.id === id);
+        if (index < 0) return;
+        const remaining = currentAnchors.filter(anchor => anchor.id !== id);
+        history.run(() => {
+            setCurrentAnchors(remaining);
+            setSelectedAnchorId(remaining[Math.min(index, remaining.length - 1)]?.id ?? null);
+        });
+    }, [currentAnchors, editingState, history.run]);
+    const toggleAnchorMode = useCallback(id => {
+        const map = mapRef.current;
+        if (!map || shapePickerRef.current || isSceneDraggingRef.current) return;
+        history.run(() => setCurrentAnchors(anchors => anchors.map(anchor =>
+            anchor.id === id ? toggleAnchorHandleMode(map, anchor) : anchor)));
     }, [history.run]);
     const onArrowDrag = useCallback((e) => {
         const map = mapRef.current;
@@ -206,16 +227,24 @@ const App = () => {
             return;
         const currentGeomPoint = getContainerPoint(map, e.originalEvent);
         const delta = pointSubtract(currentGeomPoint, arrowDragStartPointRef.current);
-        setCurrentAnchors(prevAnchors => translateAnchorsByDelta(map, prevAnchors, delta, initialAnchorLayerPointsRef.current, initialHandle1LayerPointsRef.current, initialHandle2LayerPointsRef.current));
-    }, []);
+        if (!isSceneDraggingRef.current) {
+            if (pointLength(delta) < 3) return;
+            history.begin();
+            isSceneDraggingRef.current = true;
+            map.getContainer().style.cursor = 'grabbing';
+        }
+        setCurrentAnchors(prevAnchors => translateAnchorsByDelta(map, prevAnchors, delta, initialAnchorPointsRef.current, initialHandle1PointsRef.current, initialHandle2PointsRef.current));
+    }, [history.begin]);
     const stopArrowDrag = useCallback(() => {
         const map = mapRef.current;
         if (!isArrowDraggingRef.current || !map)
             return;
         isArrowDraggingRef.current = false;
-        suppressDragClick();
-        isSceneDraggingRef.current = false;
-        history.end();
+        if (isSceneDraggingRef.current) {
+            suppressDragClick();
+            isSceneDraggingRef.current = false;
+            history.end();
+        }
         document.removeEventListener('mouseup', stopArrowDrag);
         window.removeEventListener('blur', stopArrowDrag);
         map.off('mousemove', onArrowDrag);
@@ -227,25 +256,22 @@ const App = () => {
         const map = mapRef.current;
         if (!map || currentAnchors.length < 1 || editingState === EditingState.Idle)
             return;
-        if (shapePickerRef.current || e.originalEvent?.shiftKey)
+        if (shapePickerRef.current || e.originalEvent?.shiftKey || e.originalEvent?.button !== 0)
             return;
         L.DomEvent.stopPropagation(e.originalEvent);
         L.DomEvent.preventDefault(e.originalEvent);
-        history.begin();
-        isSceneDraggingRef.current = true;
         isArrowDraggingRef.current = true;
         arrowDragStartPointRef.current = getContainerPoint(map, e.originalEvent);
-        const initialLayerPoints = getInitialLayerPoints(map, currentAnchors);
-        initialAnchorLayerPointsRef.current = initialLayerPoints.anchor;
-        initialHandle1LayerPointsRef.current = initialLayerPoints.handle1;
-        initialHandle2LayerPointsRef.current = initialLayerPoints.handle2;
+        const initialPoints = getInitialProjectedPoints(map, currentAnchors);
+        initialAnchorPointsRef.current = initialPoints.anchor;
+        initialHandle1PointsRef.current = initialPoints.handle1;
+        initialHandle2PointsRef.current = initialPoints.handle2;
         map.dragging.disable();
         map.on('mousemove', onArrowDrag);
         map.on('mouseup', stopArrowDrag);
         document.addEventListener('mouseup', stopArrowDrag);
         window.addEventListener('blur', stopArrowDrag);
-        map.getContainer().style.cursor = 'grabbing';
-    }, [currentAnchors, editingState, onArrowDrag, stopArrowDrag, history.begin]);
+    }, [currentAnchors, editingState, onArrowDrag, stopArrowDrag]);
     const updateCurveAndArrowPreview = useCallback(() => {
         const map = mapRef.current;
         const drawingLayer = drawingLayerRef.current;
@@ -270,21 +296,22 @@ const App = () => {
             resetPreviousStationFrames();
             return;
         }
+        const insertAtClick = event => {
+            if (shapePickerRef.current || ignoreDragClickRef.current) return;
+            const location = findClosestCurveLocation(map, event.latlng, centerline);
+            if (location) addAnchor(null, location);
+        };
+        let insertionTarget;
         try {
             const latlngs = validCurveData.map(d => map.layerPointToLatLng(L.point(d.pt.x, d.pt.y)));
             if (latlngs.length >= 2) {
                 const previewLine = L.polyline(latlngs, {
-                    color: '#086672', dashArray: '5,5', weight: 1, interactive: editingState === EditingState.EditingSelected,
-                    bubblingMouseEvents: false, isPreviewLine: true
+                    color: '#086672', dashArray: '5,5', weight: 1, interactive: false, isPreviewLine: true
                 });
-                previewLine.on('click', (ev) => {
-                    L.DomEvent.stopPropagation(ev);
-                    if (!shapePickerRef.current && editingState === EditingState.EditingSelected) {
-                        const segmentIndex = findClosestCurveSegmentIndex(map, ev.latlng, anchorsData);
-                        if (segmentIndex >= 0)
-                            addAnchor(ev.latlng, segmentIndex + 1);
-                    }
-                });
+                insertionTarget = L.polyline(latlngs, {
+                    opacity: 0, weight: 14, bubblingMouseEvents: false, isPreviewLine: true, className: 'anchor-insertion-target',
+                }).on('click', insertAtClick);
+                if (editingState === EditingState.EditingSelected) insertionTarget.on('mousedown', startArrowDrag);
                 drawingLayer.addLayer(previewLine);
             }
         }
@@ -315,11 +342,7 @@ const App = () => {
                     });
                     arrowPreviewShape.on('click', (ev) => {
                         L.DomEvent.stopPropagation(ev);
-                        if (!shapePickerRef.current && ev.originalEvent?.shiftKey && editingState === EditingState.EditingSelected) {
-                            const segmentIndex = findClosestCurveSegmentIndex(map, ev.latlng, anchorsData);
-                            if (segmentIndex >= 0)
-                                addAnchor(ev.latlng, segmentIndex + 1);
-                        }
+                        if (ev.originalEvent?.shiftKey) insertAtClick(ev);
                     });
                     editingArrowLyr.addLayer(arrowPreviewShape);
                 }
@@ -328,7 +351,8 @@ const App = () => {
                 console.error("Error creating arrow preview shape:", error);
             }
         }
-    }, [getAnchorsData, editingState, rearWidthPx, neckWidthPx, currentHeadLengthPx, currentHeadWidthPx, currentParamsBaseZoom, resetCurrentPixelValues, ensureShapeDefaults, startArrowDrag, createGeometrySnapshot, resetPreviousStationFrames, addAnchor]);
+        if (insertionTarget && !shapePickerRef.current) drawingLayer.addLayer(insertionTarget);
+    }, [getAnchorsData, editingState, rearWidthPx, neckWidthPx, currentHeadLengthPx, currentHeadWidthPx, currentParamsBaseZoom, resetCurrentPixelValues, ensureShapeDefaults, startArrowDrag, createGeometrySnapshot, resetPreviousStationFrames, addAnchor, isPickingShape]);
     const handleGenericDragStart = useCallback((e) => {
         isSceneDraggingRef.current = true;
         history.begin();
@@ -344,54 +368,27 @@ const App = () => {
         if (e.originalEvent)
             L.DomEvent.stopPropagation(e.originalEvent);
     }, [history.end, suppressDragClick]);
-    const handleAnchorDragStart = useCallback((e, _anchorId) => {
-        handleGenericDragStart(e);
-    }, [handleGenericDragStart]);
     const handleAnchorDrag = useCallback((e, anchorId) => {
         const map = mapRef.current;
-        const targetMarker = e.target;
-        const newLatLngLiteral = targetMarker.getLatLng();
-        setCurrentAnchors(prev => prev.map(a => {
-            if (a.id === anchorId && map) {
-                const updatedAnchorPart = createArrowAnchorData({ latlng: createLatLngLiteral(newLatLngLiteral), handle1: a.handle1, handle2: a.handle2 });
-                try {
-                    const oldAnchorPoint = map.latLngToLayerPoint(L.latLng(a.latlng.lat, a.latlng.lng));
-                    const newAnchorPoint = map.latLngToLayerPoint(newLatLngLiteral);
-                    const delta = pointSubtract(newAnchorPoint, oldAnchorPoint);
-                    if (a.handle1) {
-                        const oldHandle1Point = map.latLngToLayerPoint(L.latLng(a.handle1.lat, a.handle1.lng));
-                        const newHandle1GeomPoint = pointAdd(oldHandle1Point, delta);
-                        updatedAnchorPart.handle1 = createLatLngLiteral(map.layerPointToLatLng(L.point(newHandle1GeomPoint.x, newHandle1GeomPoint.y)));
-                    }
-                    if (a.handle2) {
-                        const oldHandle2Point = map.latLngToLayerPoint(L.latLng(a.handle2.lat, a.handle2.lng));
-                        const newHandle2GeomPoint = pointAdd(oldHandle2Point, delta);
-                        updatedAnchorPart.handle2 = createLatLngLiteral(map.layerPointToLatLng(L.point(newHandle2GeomPoint.x, newHandle2GeomPoint.y)));
-                    }
-                }
-                catch (err) {
-                    console.error("Drag error:", err);
-                }
-                return { ...a, ...updatedAnchorPart };
-            }
-            return a;
+        if (!map) return;
+        const latlng = createLatLngLiteral(e.target.getLatLng());
+        setCurrentAnchors(anchors => anchors.map(anchor => {
+            if (anchor.id !== anchorId) return anchor;
+            const delta = pointSubtract(map.project(latlng), map.project(anchor.latlng));
+            const move = handle => {
+                if (!handle) return null;
+                const point = pointAdd(map.project(handle), delta);
+                return createLatLngLiteral(map.unproject([point.x, point.y]));
+            };
+            return { ...anchor, latlng, handle1: move(anchor.handle1), handle2: move(anchor.handle2) };
         }));
     }, []);
-    const handleAnchorDragEnd = useCallback((e, _anchorId) => {
-        handleGenericDragEnd(e);
-    }, [handleGenericDragEnd]);
     const handleHandleDrag = useCallback((e, anchorId, handleNum) => {
-        const targetMarker = e.target;
-        const newHandleLatLngLiteral = targetMarker.getLatLng();
-        setCurrentAnchors(prev => prev.map(a => {
-            if (a.id === anchorId) {
-                const updatedAnchorPart = (handleNum === 1)
-                    ? { handle1: createLatLngLiteral(newHandleLatLngLiteral) }
-                    : { handle2: createLatLngLiteral(newHandleLatLngLiteral) };
-                return { ...a, ...updatedAnchorPart };
-            }
-            return a;
-        }));
+        const map = mapRef.current;
+        if (!map) return;
+        const latlng = e.target.getLatLng();
+        setCurrentAnchors(anchors => anchors.map(anchor =>
+            anchor.id === anchorId ? updateAnchorHandle(map, anchor, handleNum, latlng) : anchor));
     }, []);
     const clearBackupState = useCallback(() => {
         setSavedArrowsBackup([]);
@@ -470,6 +467,7 @@ const App = () => {
         arrowLayerRef.current?.removeLayer(arrowGroupToSelect);
         setSelectedArrowGroup(arrowGroupToSelect);
         const loadedAnchors = fromArrowAnchorData(arrowGroupToSelect.savedAnchors, '_load');
+        setSelectedAnchorId(null);
         setCurrentAnchors(loadedAnchors);
         setCurrentArrowName(arrowGroupToSelect.arrowName);
         applyArrowParameters(arrowGroupToSelect.arrowParameters);
@@ -573,25 +571,13 @@ const App = () => {
         if (len > 1e-6)
             perpDir = normalize(perpendicular(vec));
         const offset = pointMultiply(perpDir, offsetMagnitude);
-        const copiedAnchors = currentAnchorsDataToCopy.map((aData, i) => {
-            const newId = Date.now().toString() + Math.random().toString() + `_copy_${i}`;
-            const currentAnchorPt = map.latLngToLayerPoint(L.latLng(aData.latlng.lat, aData.latlng.lng));
-            const newGeomPt = pointAdd(currentAnchorPt, offset);
-            const newLatLng = createLatLngLiteral(map.layerPointToLatLng(L.point(newGeomPt.x, newGeomPt.y)));
-            let newH1 = undefined;
-            if (aData.handle1) {
-                const currentH1Pt = map.latLngToLayerPoint(L.latLng(aData.handle1.lat, aData.handle1.lng));
-                const newH1GeomPt = pointAdd(currentH1Pt, offset);
-                newH1 = createLatLngLiteral(map.layerPointToLatLng(L.point(newH1GeomPt.x, newH1GeomPt.y)));
-            }
-            let newH2 = undefined;
-            if (aData.handle2) {
-                const currentH2Pt = map.latLngToLayerPoint(L.latLng(aData.handle2.lat, aData.handle2.lng));
-                const newH2GeomPt = pointAdd(currentH2Pt, offset);
-                newH2 = createLatLngLiteral(map.layerPointToLatLng(L.point(newH2GeomPt.x, newH2GeomPt.y)));
-            }
-            return createArrowAnchorEntity({ id: newId, latlng: newLatLng, handle1: newH1, handle2: newH2 });
-        });
+        const initialPoints = getInitialProjectedPoints(map, currentAnchorsDataToCopy);
+        const copiedAnchors = translateAnchorsByDelta(map, currentAnchorsDataToCopy, offset,
+            initialPoints.anchor, initialPoints.handle1, initialPoints.handle2)
+            .map((anchor, i) => createArrowAnchorEntity({
+                ...anchor, id: Date.now().toString() + Math.random().toString() + `_copy_${i}`,
+            }));
+        setSelectedAnchorId(null);
         setCurrentAnchors(copiedAnchors);
         applyArrowParameters(currentPixelParams);
         setCurrentArrowName(`${currentNameVal} (Kopie)`);
@@ -834,7 +820,7 @@ const App = () => {
             if (shapePickerRef.current || ignoreDragClickRef.current) return;
             if ((editingState === EditingState.DrawingNew || editingState === EditingState.EditingSelected) && !isArrowDraggingRef.current) {
                 if (editingState === EditingState.DrawingNew) {
-                    addAnchor(e.latlng, currentAnchors.length);
+                    addAnchor(e.latlng);
                     return;
                 }
                 history.run(endEditingSession);
@@ -931,14 +917,49 @@ const App = () => {
             return;
         }
         const currentAnchorIds = new Set(currentAnchors.map(a => a.id));
-        const configureMarker = (marker, label, onMove) => {
+        const configureMarker = (marker, anchor, label, onMove, isAnchor = false) => {
             const element = marker.getElement();
             element.setAttribute('aria-label', label);
             element.setAttribute('aria-describedby', 'pointKeyboardHint');
-            element.title = `${label}. Mit den Pfeiltasten verschieben; Umschalt für 10 Pixel.`;
+            element.title = label;
+            const select = () => {
+                if (!shapePickerRef.current) setSelectedAnchorId(anchor.id);
+            };
+            element.onfocus = select;
+            element.onclick = event => {
+                if (shapePickerRef.current) return;
+                element.focus({ preventScroll: true });
+                select();
+                if (isAnchor && event.altKey) toggleAnchorMode(anchor.id);
+            };
+            if (isAnchor) {
+                element.setAttribute('role', 'button');
+                element.setAttribute('aria-pressed', String(anchor.id === selectedAnchorId));
+                element.dataset.handleMode = getHandleMode(map, anchor);
+            }
             element.onkeydown = event => {
+                if (shapePickerRef.current) return;
+                if (event.key === 'Delete' || event.key === 'Backspace') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const canRemove = editingState === EditingState.DrawingNew || currentAnchors.length > 2;
+                    if (canRemove) {
+                        const index = currentAnchors.indexOf(anchor);
+                        const next = currentAnchors[index + 1] ?? currentAnchors[index - 1];
+                        const focusTarget = anchorMarkersRef.current.get(next?.id)?.getElement() ?? map.getContainer();
+                        focusTarget.focus({ preventScroll: true });
+                        removeAnchor(anchor.id);
+                    }
+                    return;
+                }
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    select();
+                    return;
+                }
                 const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-                if (!direction || shapePickerRef.current) return;
+                if (!direction) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const distance = event.shiftKey ? 10 : 1;
@@ -997,15 +1018,15 @@ const App = () => {
             else {
                 existingAnchorMarker = L.marker(anchorLatLng, { icon: anchorIcon, draggable: true, zIndexOffset: 1000 })
                     .addTo(drawingLayer);
-                existingAnchorMarker.on('dragstart', (e) => handleAnchorDragStart(e, anchor.id));
+                existingAnchorMarker.on('dragstart', handleGenericDragStart);
                 existingAnchorMarker.on('drag', (e) => handleAnchorDrag(e, anchor.id));
-                existingAnchorMarker.on('dragend', (e) => handleAnchorDragEnd(e, anchor.id));
+                existingAnchorMarker.on('dragend', handleGenericDragEnd);
                 existingAnchorMarker.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
                 });
                 anchorMarkersRef.current.set(anchor.id, existingAnchorMarker);
             }
-            configureMarker(existingAnchorMarker, `Stützpunkt ${anchorIndex + 1}`, event => handleAnchorDrag(event, anchor.id));
+            configureMarker(existingAnchorMarker, anchor, `Stützpunkt ${anchorIndex + 1}`, event => handleAnchorDrag(event, anchor.id), true);
             // Handle 1 & Connector 1
             if (anchor.handle1 && anchorIndex > 0) {
                 const handle1LatLng = L.latLng(anchor.handle1.lat, anchor.handle1.lng);
@@ -1022,7 +1043,7 @@ const App = () => {
                     h1Marker.on('click', L.DomEvent.stopPropagation);
                     handle1MarkersRef.current.set(anchor.id, h1Marker);
                 }
-                configureMarker(h1Marker, `Eingehender Kurvengriff von Stützpunkt ${anchorIndex + 1}`, event => handleHandleDrag(event, anchor.id, 1));
+                configureMarker(h1Marker, anchor, `Eingehender Kurvengriff von Stützpunkt ${anchorIndex + 1}`, event => handleHandleDrag(event, anchor.id, 1));
                 let c1Line = connector1LinesRef.current.get(anchor.id);
                 const c1LatLngs = [anchorLatLng, handle1LatLng];
                 if (c1Line) {
@@ -1061,7 +1082,7 @@ const App = () => {
                     h2Marker.on('click', L.DomEvent.stopPropagation);
                     handle2MarkersRef.current.set(anchor.id, h2Marker);
                 }
-                configureMarker(h2Marker, `Ausgehender Kurvengriff von Stützpunkt ${anchorIndex + 1}`, event => handleHandleDrag(event, anchor.id, 2));
+                configureMarker(h2Marker, anchor, `Ausgehender Kurvengriff von Stützpunkt ${anchorIndex + 1}`, event => handleHandleDrag(event, anchor.id, 2));
                 let c2Line = connector2LinesRef.current.get(anchor.id);
                 const c2LatLngs = [anchorLatLng, handle2LatLng];
                 if (c2Line) {
@@ -1085,7 +1106,7 @@ const App = () => {
                 }
             }
         });
-    }, [currentAnchors, editingState, handleAnchorDragStart, handleAnchorDrag, handleAnchorDragEnd, handleGenericDragStart, handleHandleDrag, handleGenericDragEnd, history.run]);
+    }, [currentAnchors, editingState, selectedAnchorId, handleAnchorDrag, handleGenericDragStart, handleHandleDrag, handleGenericDragEnd, removeAnchor, toggleAnchorMode, history.run]);
     useEffect(() => {
         // Sampling a source must not drag a target anchor or Bezier handle.
         [anchorMarkersRef, handle1MarkersRef, handle2MarkersRef].forEach(ref => {
@@ -1123,6 +1144,7 @@ const App = () => {
         arrowLayerRef.current?.clearLayers();
         groups.forEach(group => arrowLayerRef.current?.addLayer(group));
         setEditingState(snapshot.editingState);
+        setSelectedAnchorId(id => snapshot.anchors.some(anchor => anchor.id === id) ? id : null);
         setCurrentAnchors(snapshot.anchors.map(createArrowAnchorEntity));
         setSelectedArrowGroup(selected);
         const params = snapshot.parameters;
@@ -1161,7 +1183,15 @@ const App = () => {
     const canDeleteArrow = getCanDeleteArrow(editingState, selectedArrowGroup !== null);
     const canCopyGeoJsonCurrent = canEditParameters;
     const canSaveAllGeoJsonExport = getCanSaveAllGeoJson(editingState, arrowLayerRef.current?.getLayers().length ?? 0);
+    const selectedAnchorIndex = currentAnchors.findIndex(anchor => anchor.id === selectedAnchorId);
+    const selectedAnchor = currentAnchors[selectedAnchorIndex];
+    const canChangeAnchor = Boolean(selectedAnchor && !isPickingShape);
     const controlPanelUiState = {
+        selectedAnchorIndex,
+        selectedAnchorMode: selectedAnchor && getHandleMode(mapRef.current, selectedAnchor),
+        canChangeAnchor,
+        canInsertAnchor: canChangeAnchor && selectedAnchorIndex < currentAnchors.length - 1,
+        canRemoveAnchor: canChangeAnchor && (editingState === EditingState.DrawingNew || currentAnchors.length > 2),
         editingState,
         editorError,
         notice,
@@ -1212,6 +1242,9 @@ const App = () => {
         onCopyArrow: () => history.run(handleCopyArrow),
         onDeleteArrow: () => { history.run(handleDeleteSelectedArrow); notify('Pfeil gelöscht. Mit Rückgängig wiederherstellen.'); },
         onArrowNameChange: value => history.run(() => setCurrentArrowName(value)),
+        onInsertAnchor: () => addAnchor(null, { index: selectedAnchorIndex, t: 0.5 }),
+        onRemoveAnchor: () => removeAnchor(selectedAnchorId),
+        onToggleAnchorMode: () => toggleAnchorMode(selectedAnchorId),
         onCopyGeoJson: handleCopyGeoJson,
         onSaveGeoJson: handleSaveGeoJson,
         onSaveAllGeoJson: handleSaveAllGeoJson,

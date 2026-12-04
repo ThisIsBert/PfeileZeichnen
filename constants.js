@@ -6,7 +6,6 @@ export const DEFAULT_NECK_WIDTH_PX = DEFAULT_FORM.shaftThicknessPx;
 export const DEFAULT_HEAD_WIDTH_PX = DEFAULT_FORM.headWidthPx;
 export const DEFAULT_HEAD_LENGTH_PX = DEFAULT_FORM.headLengthPx;
 
-export const HANDLE_OFFSET_ON_LINE_PIXELS = 30;
 export const ANCHOR_ICON_HTML = '<span aria-hidden="true"></span>';
 export const HANDLE_ICON_HTML = '<span aria-hidden="true"></span>';
 

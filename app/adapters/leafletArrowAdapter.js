@@ -30,8 +30,6 @@ export function toArrowAnchorData(anchors) {
 export function fromArrowAnchorData(anchorsData, idSuffix = '') {
   return anchorsData.map((anchor, idx) => createArrowAnchorEntity({
     id: `${Date.now()}${Math.random()}${idSuffix}_${idx}`,
-    latlng: anchor.latlng,
-    handle1: anchor.handle1,
-    handle2: anchor.handle2,
+    ...anchor,
   }));
 }

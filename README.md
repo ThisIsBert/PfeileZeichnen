@@ -31,7 +31,9 @@ The map and the inspector have separate areas. Only the inspector's properties s
 - Click **Neuen Pfeil zeichnen**, then click the map for each anchor. There is no fixed anchor limit.
 - Click **Pfeil fertigstellen** or press Enter to accept the arrow into the project. Save a project file separately to keep it for later. **Abbrechen** or Escape discards the current session.
 - Click, hold and drag an unselected saved arrow to move it as a whole. A short click selects it.
-- Select a saved arrow to edit its anchors and Bezier handles. Shift-click its outline to insert another anchor.
+- Select a saved arrow to edit its anchors and Bézier handles. Click the dashed curve or Shift-click the arrow to insert an anchor on the curve. You can also select an anchor and use **Punkt danach einfügen** to insert at the middle of the following segment.
+- Select an anchor and press Delete or Backspace while the point or one of its handles has focus, or use **Stützpunkt löschen**. A saved arrow keeps at least two anchors.
+- Drag either handle to adjust a symmetric pair. Use **Griffe für Ecke lösen** or Alt-click the anchor to move its handles independently. **Griffe symmetrisch koppeln** or another Alt-click restores symmetry. Corner anchors appear square.
 - To copy a shape, select the target arrow (or draw a new one), click **Form von anderem Pfeil kopieren**, then click the source arrow. This copies all form parameters and their reference zoom while preserving the target anchors and name. Escape or **Kopieren der Form abbrechen** leaves the current editing session open.
 - The outline uses tapered strips with round joins and a curved head. Overlaps are merged; loops retain holes.
 - Preview, saved arrows, and GeoJSON share the same outline. Exports use Polygon (or MultiPolygon when necessary), with closed rings and preserved holes.

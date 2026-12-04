@@ -151,5 +151,8 @@ summary:focus-visible { border-radius: 3px; }
 .leaflet-div-icon.editor-marker { display: grid; place-items: center; background: none; border: 0; cursor: grab; border-radius: 5px; }
 .editor-marker > span { display: block; width: 11px; height: 11px; border: 2px solid white; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px var(--accent-dark); pointer-events: none; }
 .editor-marker.handle-icon > span { width: 9px; height: 9px; border-radius: 2px; border-color: var(--accent-dark); background: white; box-shadow: 0 0 0 1px #fff; }
+.editor-marker[data-handle-mode="corner"] > span { border-radius: 2px; }
+.editor-marker[aria-pressed="true"] > span { box-shadow: 0 0 0 2px var(--accent-dark), 0 0 0 4px white; }
+.leaflet-interactive.anchor-insertion-target { cursor: copy; }
 .editor-marker:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: -1px; background: #ffffffb3; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

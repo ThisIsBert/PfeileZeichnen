@@ -10,6 +10,7 @@ import { EditingState } from '../types.js';
 const ControlPanel = ({ uiState, actions }) => {
     const {
         editingState, anchorCount, arrowName, savedArrows, templateFileNames,
+        selectedAnchorIndex, selectedAnchorMode, canChangeAnchor, canInsertAnchor, canRemoveAnchor,
         hasUnsavedChanges, projectFileName, notice, editorError,
         canUndo, canRedo, canFinishArrow, canCopyArrow, canDeleteArrow,
         canEditName, canEditParameters, canPickShape, isPickingShape,
@@ -20,6 +21,7 @@ const ControlPanel = ({ uiState, actions }) => {
         onDrawArrow, onFinishArrow, onCancelArrow, onUndo, onRedo,
         onBeginChange, onEndChange, onArrowNameChange, onShapeParamChange,
         onToggleShapePicker, onCopyArrow, onDeleteArrow, onSelectArrow,
+        onInsertAnchor, onRemoveAnchor, onToggleAnchorMode,
         onSaveProject, onLoadProject, onLoadTemplate, onClearTemplate,
         onCopyGeoJson, onSaveGeoJson, onSaveAllGeoJson, onNotify, onDismissNotice,
     } = actions;
@@ -62,7 +64,21 @@ const ControlPanel = ({ uiState, actions }) => {
                     _jsx('input', { id: 'arrowNameInput', type: 'text', className: 'text-input', placeholder: 'Pfeil benennen', value: arrowName, disabled: !canEditName, onFocus: onBeginChange, onBlur: onEndChange, onChange: event => onArrowNameChange(event.target.value) }),
                     _jsx('p', { className: 'hint', children: isDrawing
                         ? anchorCount < 2 ? 'Setze mindestens zwei Punkte auf der Karte.' : 'Klicke für weitere Punkte oder stelle den Pfeil fertig.'
-                        : 'Ziehe die Punkte und Griffe. Umschalt + Klick auf den Pfeil fügt einen Punkt hinzu.' }),
+                        : 'Klicke auf die Kurvenlinie, um einen Stützpunkt einzufügen.' }),
+                ] }),
+                anchorCount > 0 && _jsxs('section', { className: 'inspector-section', 'aria-labelledby': 'anchorHeading', children: [
+                    _jsx('h2', { id: 'anchorHeading', children: selectedAnchorIndex < 0 ? 'Stützpunkt' : `Stützpunkt ${selectedAnchorIndex + 1}` }),
+                    selectedAnchorIndex < 0
+                        ? _jsx('p', { className: 'hint', children: 'Wähle einen Stützpunkt auf der Karte.' })
+                        : _jsxs('div', { className: 'object-actions', children: [
+                            _jsx('button', { type: 'button', className: 'button button-secondary full-width', disabled: !canChangeAnchor, onClick: onToggleAnchorMode,
+                                children: selectedAnchorMode === 'corner' ? 'Griffe symmetrisch koppeln' : 'Griffe für Ecke lösen' }),
+                            _jsx('button', { type: 'button', className: 'button button-secondary full-width', disabled: !canInsertAnchor,
+                                onClick: onInsertAnchor, children: 'Punkt danach einfügen' }),
+                            _jsx('button', { type: 'button', className: 'button button-secondary full-width', disabled: !canRemoveAnchor,
+                                title: !canRemoveAnchor && anchorCount <= 2 ? 'Ein fertiger Pfeil braucht mindestens zwei Stützpunkte.' : undefined,
+                                onClick: onRemoveAnchor, children: 'Stützpunkt löschen' }),
+                        ] }),
                 ] }),
                 _jsxs('section', { className: 'inspector-section', 'aria-labelledby': 'formHeading', children: [
                     _jsx('h2', { id: 'formHeading', children: _jsxs('button', { id: 'toggleFormBtn', type: 'button', className: 'section-toggle', onClick: () => setShowForm(value => !value), 'aria-expanded': showForm, 'aria-controls': 'formControls', children: [
@@ -83,7 +99,7 @@ const ControlPanel = ({ uiState, actions }) => {
                             canDeleteArrow && _jsxs('button', { id: 'deleteArrowBtn', type: 'button', className: 'button button-secondary full-width', onClick: onDeleteArrow, title: 'Pfeil löschen; lässt sich rückgängig machen', children: [_jsx(Icon, { name: 'trash' }), 'Löschen'] }),
                         ] }),
                     ] }),
-                    _jsx('p', { id: 'pointKeyboardHint', className: 'sr-only', children: 'Mit Tab einen Punkt fokussieren. Pfeiltasten verschieben ihn, mit Umschalt in größeren Schritten.' }),
+                    _jsx('p', { id: 'pointKeyboardHint', className: 'sr-only', children: 'Mit den Pfeiltasten verschieben, mit Umschalt in größeren Schritten. Entf löscht den Stützpunkt. Alt-Klick auf den Punkt koppelt oder löst seine Kurvengriffe.' }),
                 ] }),
             ] }) : _jsxs(React.Fragment, { children: [
                 _jsxs('section', { className: 'inspector-section start-section', 'aria-labelledby': 'drawHeading', children: [

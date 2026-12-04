@@ -31,7 +31,11 @@ const counter = value => {
 const position = value => ({ lat: number(object(value).lat, -90, 90), lng: number(value.lng, -1e6, 1e6) });
 const anchor = value => {
   object(value);
+  if (value.handleMode !== undefined && !['symmetric', 'corner'].includes(value.handleMode)) {
+    fail('Ungültiger Kurvengriff-Modus.');
+  }
   return createArrowAnchorData({ latlng: position(value.latlng),
+    handleMode: value.handleMode,
     handle1: value.handle1 === null ? null : position(value.handle1),
     handle2: value.handle2 === null ? null : position(value.handle2) });
 };

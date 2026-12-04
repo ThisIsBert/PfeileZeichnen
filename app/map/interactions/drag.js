@@ -15,11 +15,11 @@ export function getContainerPoint(map, originalEvent) {
  * @param {import('leaflet').Map} map
  * @param {Array<any>} anchors
  */
-export function getInitialLayerPoints(map, anchors) {
+export function getInitialProjectedPoints(map, anchors) {
   return {
-    anchor: anchors.map((a) => (a.latlng ? map.latLngToLayerPoint(L.latLng(a.latlng.lat, a.latlng.lng)) : null)),
-    handle1: anchors.map((a) => (a.handle1 ? map.latLngToLayerPoint(L.latLng(a.handle1.lat, a.handle1.lng)) : null)),
-    handle2: anchors.map((a) => (a.handle2 ? map.latLngToLayerPoint(L.latLng(a.handle2.lat, a.handle2.lng)) : null)),
+    anchor: anchors.map((a) => (a.latlng ? map.project(a.latlng) : null)),
+    handle1: anchors.map((a) => (a.handle1 ? map.project(a.handle1) : null)),
+    handle2: anchors.map((a) => (a.handle2 ? map.project(a.handle2) : null)),
   };
 }
 
@@ -37,15 +37,15 @@ export function translateAnchorsByDelta(map, prevAnchors, delta, initialAnchors,
     try {
       if (initialAnchors[i]) {
         const newAnchorGeomPoint = pointAdd(initialAnchors[i], delta);
-        newAnchorPart.latlng = createLatLngLiteral(map.layerPointToLatLng(L.point(newAnchorGeomPoint.x, newAnchorGeomPoint.y)));
+        newAnchorPart.latlng = createLatLngLiteral(map.unproject([newAnchorGeomPoint.x, newAnchorGeomPoint.y]));
       }
       if (anchor.handle1 && initialHandle1[i]) {
         const newHandle1GeomPoint = pointAdd(initialHandle1[i], delta);
-        newAnchorPart.handle1 = createLatLngLiteral(map.layerPointToLatLng(L.point(newHandle1GeomPoint.x, newHandle1GeomPoint.y)));
+        newAnchorPart.handle1 = createLatLngLiteral(map.unproject([newHandle1GeomPoint.x, newHandle1GeomPoint.y]));
       }
       if (anchor.handle2 && initialHandle2[i]) {
         const newHandle2GeomPoint = pointAdd(initialHandle2[i], delta);
-        newAnchorPart.handle2 = createLatLngLiteral(map.layerPointToLatLng(L.point(newHandle2GeomPoint.x, newHandle2GeomPoint.y)));
+        newAnchorPart.handle2 = createLatLngLiteral(map.unproject([newHandle2GeomPoint.x, newHandle2GeomPoint.y]));
       }
     } catch (error) {
       console.error('Arrow drag update error:', error);
@@ -99,7 +99,7 @@ export function bindSavedArrowInteractions(map, shape, arrowGroup, { canDrag, on
     activeDrag = {
       start: getContainerPoint(map, event.originalEvent),
       anchors,
-      points: getInitialLayerPoints(map, anchors),
+      points: getInitialProjectedPoints(map, anchors),
       rings: projectRings(shape.getLatLngs()),
       cursor: map.getContainer().style.cursor,
       mapDraggingEnabled: map.dragging.enabled(),

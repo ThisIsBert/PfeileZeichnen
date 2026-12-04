@@ -17,6 +17,7 @@ import { DEFAULT_FORM } from './shapeParameters.js';
  *   latlng: LatLngLiteral,
  *   handle1: LatLngLiteral | null,
  *   handle2: LatLngLiteral | null,
+ *   handleMode?: "symmetric" | "corner",
  *   _oldLatLng?: LatLngLiteral,
  *   _handle1OffsetPixels?: Point,
  *   _handle2OffsetPixels?: Point
@@ -29,7 +30,8 @@ import { DEFAULT_FORM } from './shapeParameters.js';
  * @typedef {{
  *   latlng: LatLngLiteral,
  *   handle1: LatLngLiteral | null,
- *   handle2: LatLngLiteral | null
+ *   handle2: LatLngLiteral | null,
+ *   handleMode?: "symmetric" | "corner"
  * }} ArrowAnchorData
  */
 
@@ -90,6 +92,7 @@ export function createArrowAnchorData(value) {
     latlng: createLatLngLiteral(value.latlng),
     handle1: value.handle1 ? createLatLngLiteral(value.handle1) : null,
     handle2: value.handle2 ? createLatLngLiteral(value.handle2) : null,
+    ...(value.handleMode ? { handleMode: value.handleMode } : {}),
   };
 }
 
@@ -146,7 +149,7 @@ export function resolveArrowParameters(value) {
 }
 
 /**
- * @param {{id:string,latlng:any,handle1?:any,handle2?:any,_oldLatLng?:any,_handle1OffsetPixels?:any,_handle2OffsetPixels?:any}} value
+ * @param {{id:string,latlng:any,handle1?:any,handle2?:any,handleMode?:"symmetric"|"corner",_oldLatLng?:any,_handle1OffsetPixels?:any,_handle2OffsetPixels?:any}} value
  * @returns {ArrowAnchorEntity}
  */
 export function createArrowAnchorEntity(value) {
@@ -156,9 +159,7 @@ export function createArrowAnchorEntity(value) {
 
   const result = {
     id: value.id,
-    latlng: createLatLngLiteral(value.latlng),
-    handle1: value.handle1 ? createLatLngLiteral(value.handle1) : null,
-    handle2: value.handle2 ? createLatLngLiteral(value.handle2) : null,
+    ...createArrowAnchorData(value),
   };
 
   if (value._oldLatLng) {

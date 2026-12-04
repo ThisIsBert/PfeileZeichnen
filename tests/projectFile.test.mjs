@@ -35,6 +35,19 @@ test('all anchors, Bezier handles, original form values, names and IDs survive',
   for (const key of Object.keys(form)) assert.equal(loaded.editor.arrows[0].arrowParameters[key], form[key]);
 });
 
+test('project files preserve grip modes while accepting anchors without one', () => {
+  const savedAnchors = arrow.savedAnchors.map((anchor, index) => {
+    if (index === 0) return { ...anchor, handleMode: 'symmetric' };
+    if (index === 1) return { ...anchor, handleMode: 'corner' };
+    return anchor;
+  });
+  const snapshot = { ...empty(), arrows: [{ ...arrow, savedAnchors }] };
+  const doc = document(snapshot);
+  assert.deepEqual(validateProject(doc).editor.arrows[0].savedAnchors, savedAnchors);
+  doc.editor.arrows[0].savedAnchors[0].handleMode = 'invalid';
+  assert.throws(() => validateProject(doc), /Kurvengriff-Modus/);
+});
+
 test('selected edit and cancellation baseline survive independently', () => {
   const snapshot = { ...empty(), selectedArrow: arrow, editingState: EditingState.EditingSelected,
     anchors, parameters: { ...form, shaftThicknessPx: 45 }, name: 'Bearbeitet', backup: [arrow], counter: 2 };
